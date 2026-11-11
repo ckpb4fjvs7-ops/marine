@@ -238,6 +238,7 @@ select option {
 }
 
 .ship-rot {
+  position: relative;
   display: block;
   width: 48px;
   height: 48px;
@@ -246,8 +247,24 @@ select option {
 }
 
 .ship-pin .ship-rot > svg {
-  transform: scale(var(--ship-scale, 1));
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: block;
+  width: var(--ship-width, 48px);
+  height: var(--ship-length, 48px);
+  max-width: none;
+  transform: translate(-50%, -50%) scale(var(--ship-scale, 1));
   transform-origin: center;
+}
+
+.ship-pin[data-ship-size-mode="true"] .ship-rot {
+  filter: none;
+}
+
+.ship-pin .ship-rot > svg.ship-choice-marker {
+  width: 32px;
+  height: 32px;
 }
 
 .leaflet-container .speed-vector-tip {
@@ -281,6 +298,10 @@ select option {
   border-radius: 50%;
   background: #e23a2e;
   box-shadow: 0 0 0 1px #102028;
+}
+
+.ship-pin[data-ship-symbol="circles-only"] .ship-fix {
+  opacity: 0;
 }
 
 .survey-tag__label {

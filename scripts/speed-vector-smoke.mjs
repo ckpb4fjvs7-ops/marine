@@ -97,13 +97,14 @@ try {
     assert.equal(gps.labelFits, true, "The vector label is clipped at the side of the chart");
     await nav.click();
     assert.equal(await vectorButton.getAttribute("aria-pressed"), "true");
-    assert.equal(await page.getByLabel("Course line length in minutes", { exact: true }).inputValue(), "12");
+    assert.equal(await page.getByRole("button", { name: "COURSE LINE", exact: true }).count(), 0);
+    assert.equal(await page.getByLabel("Course line length in minutes", { exact: true }).count(), 0);
     await vectorButton.click();
     await page.waitForFunction(() => window.__vectorState().nm == null);
     await vectorButton.click();
     await page.waitForFunction(() => Math.abs(window.__vectorState().nm - 2) < 1e-8);
     await nav.click();
-    checks.push("GPS: 12 kn gives a true 2 NM / 10 min vector with nine minute ticks and a centered ship; independent of the 12-minute course line");
+    checks.push("GPS: 12 kn gives a true 2 NM / 10 min vector with nine minute ticks and a centered ship; removed heading-line preferences do not affect it");
     await page.screenshot({ path: resolve(output, `${name}.png`) });
     await page.evaluate(() => window.__vectorGps(0, null));
     await page.waitForFunction(() => window.__vectorState().nm == null && window.__vectorState().status.includes("متوقفة"));

@@ -85,14 +85,15 @@ try {
     await page.getByLabel("VRM range nautical miles").fill("0.5");
     assert.equal(await vrm.getAttribute("aria-pressed"), "true");
     await vrm.click();
-    for (const label of ["PAST TRACK", "COURSE LINE"]) {
+    for (const label of ["PAST TRACK"]) {
       const button = page.getByRole("button", { name: label, exact: true });
       const before = await button.getAttribute("aria-pressed");
       await button.click();
       assert.notEqual(await button.getAttribute("aria-pressed"), before);
       await button.click();
     }
-    checks.push("VRM/EBL, past track and course line controls");
+    assert.equal(await page.getByRole("button", { name: "COURSE LINE", exact: true }).count(), 0);
+    checks.push("VRM/EBL and past track controls; removed heading-line controls stay absent");
 
     await page.getByRole("tab", { name: "Sensors & connections", exact: true }).click();
     for (const label of ["Connect JRC", "DGPS Bluetooth", "Bluetooth COM / SPP", "Connect sounder", "Own ship GPS"]) {

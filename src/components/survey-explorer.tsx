@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type L from "leaflet";
 import type * as THREE from "three";
 import { LocateFixed, Map as MapIcon, Box, Crosshair, Cable, Bluetooth, Flag, Moon, Sun, Move, Cloud, Wind, Waves, RefreshCw, X, Compass, Radio, Ship, LayoutGrid, Clock } from "lucide-react";
@@ -17,6 +17,8 @@ import { DisplaySettingsPanel } from "@/components/display-settings-panel";
 import { NetworkUdpPanel } from "@/components/network-udp-panel";
 import { useNetworkUdp } from "@/lib/use-network-udp";
 import { DEFAULT_DISPLAY_SETTINGS, DISPLAY_SETTINGS_KEY, normalizeDisplaySettings, parseDisplaySettings, type DisplaySettings } from "@/lib/display-settings";
+import { shipDimensions, shipMapSize, shipModelScale } from "@/lib/ship-size";
+import { DEFAULT_SHIP_SYMBOL, shipSymbolSvg } from "@/lib/ship-symbols";
 import { calculateSpeedVector, SPEED_VECTOR_MINUTES, type SpeedVectorResult, type VectorTelemetry } from "@/lib/speed-vector";
 import { renderSpeedVector, type SpeedVectorLayer } from "@/lib/speed-vector-layer";
 import { CHANNEL_MARKS, type ChannelMark } from "@/lib/channel-marks";
@@ -36,8 +38,7 @@ import {
   type Survey,
 } from "@/lib/survey";
 
-const SHIP_ICON =
-  '<span class="ship-rot"><svg viewBox="0 0 64 64" width="48" height="48" aria-hidden="true"><path d="M32 4 L46 26 L44 50 Q32 60 20 50 L18 26 Z" fill="#f0b64f" stroke="#173746" stroke-width="2.5" stroke-linejoin="round"/><path d="M32 12 V28" stroke="#173746" stroke-width="2" stroke-linecap="round"/><rect x="25" y="30" width="14" height="11" rx="1.5" fill="#087f83"/><path d="M18 42 H46" stroke="#173746" stroke-width="1.6"/></svg></span><span class="ship-fix"></span>';
+const SHIP_ICON = `<span class="ship-rot">${shipSymbolSvg(DEFAULT_SHIP_SYMBOL, false)}</span><span class="ship-fix"></span>`;
 
 type ShipPort = {
   open(options: {
@@ -325,7 +326,6 @@ export function SurveyExplorer() {
   const pushTrackRef = useRef<(lat: number, lng: number) => void>(() => {});
   const displaySettingsRef = useRef<DisplaySettings>(DEFAULT_DISPLAY_SETTINGS);
   const trackLineRef = useRef<L.Polyline | null>(null);
-  const courseLineRef = useRef<L.Polyline | null>(null);
   const speedVectorLayerRef = useRef<SpeedVectorLayer | null>(null);
   const vectorTelemetryRef = useRef<VectorTelemetry>({ position: null, motion: null });
   const drawSpeedVectorRef = useRef<() => void>(() => {});
@@ -352,9 +352,7 @@ export function SurveyExplorer() {
   const aisLayerRef = useRef<L.LayerGroup | null>(null);
   const aisMarkersRef = useRef<Map<string, L.Marker>>(new Map());
   const trackOnRef = useRef(true);
-  const courseOnRef = useRef(true);
   const courseUpRef = useRef(false);
-  const courseMinRef = useRef(6);
   const planOnRef = useRef(false);
   const planPtsRef = useRef<PlanPoint[]>([]);
   const planLineRef = useRef<L.Polyline | null>(null);
@@ -364,6 +362,8 @@ export function SurveyExplorer() {
   const addPlanRef = useRef<(lat: number, lng: number) => void>(() => {});
   const spinGuardRef = useRef(false);
   const paintShipRef = useRef<(course: number | null) => void>(() => {});
+  const paintShipSizeRef = useRef<() => void>(() => {});
+  const sizeShipModelRef = useRef<() => void>(() => {});
   const cogRef = useRef<number | null>(null);
   const headingRef = useRef<number | null>(null);
   const sogRef = useRef<number | null>(null);
@@ -381,7 +381,6 @@ export function SurveyExplorer() {
   const pinRef = useRef<THREE.Group | null>(null);
   const bedRef = useRef<THREE.Mesh | THREE.Points | null>(null);
   const exagRef = useRef(6);
-  const shipSizeRef = useRef(1);
   const depthOffsetRef = useRef(0);
   const hitRef = useRef<Hit | null>(null);
   const watchRef = useRef<number | null>(null);
@@ -487,8 +486,6 @@ export function SurveyExplorer() {
   const [cogDeg, setCogDeg] = useState<number | null>(null);
   const [headingDeg, setHeadingDeg] = useState<number | null>(null);
   const trackOn = displaySettings.trackVisible;
-  const courseOn = displaySettings.courseVisible;
-  const courseMin = displaySettings.courseMinutes;
   const speedVectorOn = displaySettings.speedVectorVisible;
   const [speedVectorStatus, setSpeedVectorStatus] = useState<SpeedVectorResult["status"]>("waiting");
   const [vrmOn, setVrmOn] = useState(false);
@@ -621,14 +618,50 @@ export function SurveyExplorer() {
   seamarksRef.current = seamarks;
   displaySettingsRef.current = displaySettings;
   trackOnRef.current = trackOn;
-  courseOnRef.current = courseOn;
-  courseMinRef.current = courseMin;
 
   function bowDeg(): number | null {
     return headingRef.current ?? cogRef.current;
   }
 
+  function paintShipSize() {
+    const marker = pickRef.current;
+    const map = mapRef.current;
+    const root = marker?.getElement();
+    const rotation = root?.querySelector<HTMLElement>(".ship-rot");
+    if (!map || !marker || !root || !rotation) return;
+    const here = marker.getLatLng();
+    // Unrounded world pixels avoid the rounding of latLngToLayerPoint at low zoom.
+    // Distance is measured at the vessel, independently of chart rotation and map centre.
+    const east = map.unproject(map.project(here).add([1, 0]));
+    const symbol = displaySettingsRef.current.shipSymbol;
+    const settings = displaySettingsRef.current;
+    const size = shipMapSize(symbol === "circles-only" ? { ...settings, shipLengthM: null, shipWidthM: null } : settings, map.distance(here, east));
+    if (rotation.dataset.measured !== String(size.measured) || root.dataset.shipSymbol !== symbol) {
+      rotation.innerHTML = shipSymbolSvg(symbol, size.measured);
+      rotation.dataset.measured = String(size.measured);
+      root.dataset.shipSymbol = symbol;
+    }
+    root.style.setProperty("--ship-width", `${size.widthPx}px`);
+    root.style.setProperty("--ship-length", `${size.lengthPx}px`);
+    root.style.setProperty("--ship-scale", String(size.scale));
+    root.dataset.shipSizeMode = size.mode;
+  }
+
+  function sizeShipModel() {
+    const pin = pinRef.current;
+    if (!pin) return;
+    const base = pin.userData.shipBaseSize as { x: number; z: number };
+    const center = pin.userData.shipBaseCenter as { x: number; z: number };
+    const body = pin.userData.shipBody as THREE.Group;
+    const settings = displaySettingsRef.current;
+    const scale = shipModelScale(settings, base.x, base.z);
+    pin.scale.set(scale.x, scale.y, scale.z);
+    const measured = shipDimensions(settings) != null;
+    body.position.set(measured ? -center.x : 0, 0, measured ? -center.z : 0);
+  }
+
   function paintShip(course: number | null) {
+    paintShipSize();
     const el = pickRef.current?.getElement()?.querySelector(".ship-rot");
     const map = mapRef.current as (L.Map & { getBearing?: () => number }) | null;
     const bearing = map?.getBearing?.() ?? 0;
@@ -1009,33 +1042,10 @@ export function SurveyExplorer() {
   };
 
   function syncNav(lat: number, lng: number) {
-    const map = mapRef.current;
-    const Leaflet = leafletRef.current;
     applyBearing();
     paintShip(bowDeg());
     drawVrm(lat, lng);
     drawAnchor(lat, lng);
-    if (!map || !Leaflet) return;
-    const course = cogRef.current ?? headingRef.current;
-    if (!courseOnRef.current || course == null) {
-      courseLineRef.current?.remove();
-      courseLineRef.current = null;
-      drawSpeedVectorRef.current();
-      return;
-    }
-    const sog = sogRef.current;
-    const minutes = courseMinRef.current;
-    const nm = sog != null && sog >= 0.2 ? Math.max(sog * (minutes / 60), 0.05) : 0.15;
-    const tip = destinationPoint(lat, lng, course, nm * 1.852);
-    const pts: L.LatLngExpression[] = [
-      [lat, lng],
-      [tip.lat, tip.lng],
-    ];
-    if (!courseLineRef.current) {
-      courseLineRef.current = Leaflet.polyline(pts, { color: "#a43d77", weight: 2, opacity: 0.95 }).addTo(map);
-    } else {
-      courseLineRef.current.setLatLngs(pts);
-    }
     drawSpeedVectorRef.current();
   }
 
@@ -1051,21 +1061,6 @@ export function SurveyExplorer() {
       return;
     }
     drawTrack();
-  }
-
-  function toggleCourse() {
-    const next = !courseOnRef.current;
-    courseOnRef.current = next;
-    updateDisplaySettings({ courseVisible: next });
-    const here = hitRef.current;
-    if (here) syncNav(here.lat, here.lng);
-  }
-
-  function setCourseMinutes(minutes: number) {
-    courseMinRef.current = minutes;
-    updateDisplaySettings({ courseMinutes: minutes });
-    const here = hitRef.current;
-    if (here) syncNav(here.lat, here.lng);
   }
 
   function setCourseUpMode(next: boolean) {
@@ -1158,6 +1153,8 @@ export function SurveyExplorer() {
 
   armAnchorRef.current = armAnchor;
   setVrmFromChartRef.current = setVrmFromChart;
+  paintShipSizeRef.current = paintShipSize;
+  sizeShipModelRef.current = sizeShipModel;
 
   useEffect(() => {
     exagRef.current = exag;
@@ -1170,9 +1167,9 @@ export function SurveyExplorer() {
   }, [exag]);
 
   useEffect(() => {
-    shipSizeRef.current = shipSize;
-    pinRef.current?.scale.setScalar(12 * shipSize);
-  }, [shipSize]);
+    paintShipSizeRef.current();
+    sizeShipModelRef.current();
+  }, [shipSize, displaySettings.shipLengthM, displaySettings.shipWidthM, displaySettings.shipManualScale, displaySettings.shipSymbol]);
 
   useEffect(() => {
     if (!trackOn) {
@@ -1184,7 +1181,7 @@ export function SurveyExplorer() {
   useEffect(() => {
     const here = hitRef.current;
     if (here) syncNavRef.current(here.lat, here.lng);
-  }, [courseOn, courseMin, speedVectorOn]);
+  }, [speedVectorOn]);
 
   useEffect(() => {
     const id = window.setInterval(() => drawSpeedVectorRef.current(), 1000);
@@ -1322,6 +1319,8 @@ export function SurveyExplorer() {
     map.on("zoomend", keepShipCentered);
     const redrawSpeedVector = () => drawSpeedVectorRef.current();
     map.on("zoomend rotate", redrawSpeedVector);
+    const redrawShipSize = () => paintShipSizeRef.current();
+    map.on("zoom zoomend", redrawShipSize);
 
     const host = map.getContainer();
     const rotatable = map as L.Map & { setBearing?: (bearing: number) => void; getBearing?: () => number };
@@ -1429,7 +1428,7 @@ export function SurveyExplorer() {
       }
       const { x, y } = project(data, lat, lng);
       pin.position.set(x, 0, -y);
-      pin.scale.setScalar(12 * shipSizeRef.current);
+      sizeShipModelRef.current();
       const heading = headingRef.current ?? cogRef.current;
       if (heading != null) pin.rotation.y = (-heading * Math.PI) / 180;
       pin.visible = true;
@@ -1728,6 +1727,8 @@ export function SurveyExplorer() {
         const marker = L.marker([midLat, midLng], { icon, draggable: true, autoPan: true, zIndexOffset: 900 });
         marker.addTo(map);
         pickRef.current = marker;
+        marker.on("move", redrawShipSize);
+        redrawShipSize();
         marker.on("dragstart", () => {
           pauseFollowRef.current();
           stopTrackingRef.current();
@@ -1861,6 +1862,7 @@ export function SurveyExplorer() {
       map.off("resize", keepShipCentered);
       map.off("zoomend", keepShipCentered);
       map.off("zoomend rotate", redrawSpeedVector);
+      map.off("zoom zoomend", redrawShipSize);
       host.removeEventListener("pointerdown", onMapPointerDown, true);
       host.removeEventListener("pointermove", onMapPointerMove);
       host.removeEventListener("pointerup", onMapPointerUp);
@@ -1891,7 +1893,6 @@ export function SurveyExplorer() {
       routeRef.current = null;
       voyageLayerRef.current = null;
       trackLineRef.current = null;
-      courseLineRef.current = null;
       speedVectorLayerRef.current = null;
       vectorTelemetryRef.current = { position: null, motion: null };
       vrmCircleRef.current = null;
@@ -3388,29 +3389,6 @@ export function SurveyExplorer() {
               </button>
               <button
                 type="button"
-                onClick={toggleCourse}
-                className={`h-8 rounded-lg px-3 text-xs font-medium ${courseOn ? "bg-accent text-bg" : "bg-surface-2"}`}
-                title="Course from the set. Length is minutes at the current SOG"
-                aria-pressed={courseOn}
-              >
-                COURSE LINE
-              </button>
-              <label className="flex h-8 items-center gap-2 rounded-lg bg-surface-2 px-3 text-xs">
-                <span className="text-muted">Length</span>
-                <select
-                  value={courseMin}
-                  onChange={(event) => setCourseMinutes(Number(event.target.value))}
-                  aria-label="Course line length in minutes"
-                  className="bg-transparent"
-                >
-                  <option value={1}>1 min</option>
-                  <option value={3}>3 min</option>
-                  <option value={6}>6 min</option>
-                  <option value={12}>12 min</option>
-                </select>
-              </label>
-              <button
-                type="button"
                 onClick={toggleVrm}
                 className={`h-8 rounded-lg px-3 text-xs font-medium ${vrmOn ? "bg-accent text-bg" : "bg-surface-2"}`}
                 title="Variable range marker and electronic bearing line from own ship"
@@ -3702,7 +3680,7 @@ export function SurveyExplorer() {
 
       <div className={`grid min-h-0 min-w-0 flex-1 overflow-hidden ${pane === "both" ? "grid-rows-2 lg:grid-cols-2 lg:grid-rows-1" : "grid-rows-1"}`}>
         <div className={`${pane === "model" ? "hidden" : "relative isolate flex"} min-h-0 flex-col overflow-hidden`}>
-          <div ref={mapEl} className="min-h-0 flex-1" style={{ "--ship-scale": shipSize } as CSSProperties} />
+          <div ref={mapEl} className="min-h-0 flex-1" />
           {speedVectorOn ? (
             <div className="pointer-events-none absolute top-3 left-14 z-[500] max-w-[calc(100%-7rem)] rounded-lg border border-line bg-surface/95 px-2 py-1 text-[11px] shadow" aria-label="Speed vector لمدة 10 دقائق">
               <p className="font-semibold text-accent" dir="ltr">Speed vector · {SPEED_VECTOR_MINUTES} min</p>
@@ -4372,17 +4350,22 @@ export function SurveyExplorer() {
                 />
               </label>
               <label className="flex items-center gap-2 text-xs text-muted">
-                <span className="shrink-0" dir="rtl">حجم السفينة <bdi>×{shipSize.toFixed(2)}</bdi></span>
+                <input type="checkbox" aria-label="التحجيم اليدوي في النموذج" checked={displaySettings.shipManualScale} onChange={(event) => updateDisplaySettings({ shipManualScale: event.target.checked })} className="accent-accent" />
+                <span dir="rtl">التحجيم اليدوي للسفينة</span>
+              </label>
+              <label className="flex items-center gap-2 text-xs text-muted">
+                <span className="shrink-0" dir="rtl">{displaySettings.shipManualScale ? <>حجم السفينة <bdi>×{shipSize.toFixed(2)}</bdi></> : shipDimensions(displaySettings) ? "المقياس الحقيقي" : "حجم الرمز الافتراضي"}</span>
                 <input
                   type="range"
                   min={0.25}
                   max={4}
                   step={0.05}
                   value={shipSize}
+                  disabled={!displaySettings.shipManualScale}
                   aria-label="حجم السفينة"
                   aria-valuetext={`${shipSize.toFixed(2)}×`}
                   onChange={(event) => updateDisplaySettings({ shipSize: Number(event.target.value) })}
-                  className="min-w-0 flex-1 accent-accent"
+                  className="min-w-0 flex-1 accent-accent disabled:opacity-40"
                   dir="ltr"
                 />
               </label>
@@ -4776,7 +4759,13 @@ function buildDredger(THREE: typeof import("three")) {
   const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.9, 6), white);
   mast.position.set(0, 1.85, 1.7);
   ship.add(cabin, bridge, windows, stack, vent, mast);
-  return ship;
+  const bounds = new THREE.Box3().setFromObject(ship);
+  const pin = new THREE.Group();
+  pin.userData.shipBaseSize = bounds.getSize(new THREE.Vector3());
+  pin.userData.shipBaseCenter = bounds.getCenter(new THREE.Vector3());
+  pin.userData.shipBody = ship;
+  pin.add(ship);
+  return pin;
 }
 
 /** Plot only the original XYZ measurements; no triangulation or gap filling. */

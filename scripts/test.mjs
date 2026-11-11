@@ -18,6 +18,8 @@ const tests = [
   "src/lib/preview-path-prefix.test.ts",
   "tests/navigation.test.ts",
   "tests/display-settings.test.ts",
+  "tests/ship-size.test.ts",
+  "tests/ship-symbols.test.ts",
   "tests/speed-vector.test.ts",
   "tests/network-udp-config.test.ts",
 ];

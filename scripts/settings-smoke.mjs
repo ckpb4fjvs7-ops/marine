@@ -80,13 +80,15 @@ try {
         input.dispatchEvent(new Event("change", { bubbles: true }));
       }, value);
     }
+    await page.getByLabel("التحجيم اليدوي للسفينة", { exact: true }).check();
     await setInput("حجم السفينة على الخريطة والنموذج", 2);
     await setInput("لون Past track", "#20c9ff");
     await setInput("سُمك خط Past track", 6);
     await setInput("وضوح خط Past track", 60);
     await setInput("وضوح طبقات الأعماق على الخريطة", 45);
     await page.getByLabel("طول السجل المعروض", { exact: true }).selectOption("500");
-    await page.getByLabel("طول خط الاتجاه بالدقائق", { exact: true }).selectOption("12");
+    assert.equal(await page.getByLabel("إظهار خط الاتجاه", { exact: true }).count(), 0);
+    assert.equal(await page.getByLabel("طول خط الاتجاه بالدقائق", { exact: true }).count(), 0);
     await page.waitForFunction(() => {
       const s = window.__settingsState();
       return s?.svgWidth === 96 && s.track?.color === "#20c9ff" && s.track.width === 6 && s.track.opacity === 0.6 && s.track.points === 500 && s.kmlOpacity === 0.45;
@@ -102,7 +104,8 @@ try {
     await page.getByRole("tab", { name: "Route monitoring", exact: true }).click();
     const past = page.getByRole("button", { name: "PAST TRACK", exact: true });
     assert.equal(await past.getAttribute("aria-pressed"), "false");
-    assert.equal(await page.getByLabel("Course line length in minutes", { exact: true }).inputValue(), "12");
+    assert.equal(await page.getByRole("button", { name: "COURSE LINE", exact: true }).count(), 0);
+    assert.equal(await page.getByLabel("Course line length in minutes", { exact: true }).count(), 0);
     await past.click();
     await setting.click();
     assert.equal(await page.getByLabel("إظهار Past track", { exact: true }).isChecked(), true);
@@ -123,7 +126,7 @@ try {
     await page.getByRole("button", { name: "استعادة الإعدادات الافتراضية", exact: true }).click();
     await page.waitForFunction(() => window.__settingsState()?.svgWidth === 48 && window.__settingsState()?.kmlOpacity === 1);
     const reset = await page.evaluate(() => window.__settingsState());
-    assert.deepEqual(reset.saved, { shipSize: 1, trackColor: "#bd641d", trackWidth: 3, trackOpacity: 0.92, trackPoints: 8000, trackVisible: true, courseVisible: true, speedVectorVisible: true, courseMinutes: 6, depthOpacity: 1 });
+    assert.deepEqual(reset.saved, { shipSize: 1, shipLengthM: null, shipWidthM: null, shipManualScale: false, shipSymbol: "ship", trackColor: "#bd641d", trackWidth: 3, trackOpacity: 0.92, trackPoints: 8000, trackVisible: true, speedVectorVisible: true, depthOpacity: 1 });
     assert.deepEqual(errors, []);
     results.push({ name, viewport, changed, restoredDefaults: reset.saved, errors, status: "passed" });
     console.log(`${name}: live settings, real track geometry, centered ship, synchronized controls, persistence and reset passed`);
