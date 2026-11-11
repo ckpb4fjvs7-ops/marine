@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type SetStateAction } from "react";
 import { ensureUdpBridge } from "./network-bridge";
-import { DEFAULT_UDP_CONFIG, normalizeBridgeUrl, parseUdpPreferences, UDP_BRIDGE_URL, UDP_SETTINGS_KEY, validateUdpConfig, type UdpBatch, type UdpConfig, type UdpStatus } from "./network-udp-types";
+import { DEFAULT_LAN_CONFIG, DEFAULT_UDP_CONFIG, LAN_SETTINGS_KEY, normalizeBridgeUrl, parseUdpPreferences, UDP_BRIDGE_URL, UDP_SETTINGS_KEY, validateUdpConfig, type NetworkProfile, type UdpBatch, type UdpConfig, type UdpStatus } from "./network-udp-types";
 
 type Callbacks = { beforeConnect: () => Promise<void>; onLine: (line: string) => void; onStop: () => void };
 type Connection = { url: string; config: UdpConfig; clientId: string; sessionId: string | null };
+type Preferences = { config: UdpConfig; bridgeUrl: string };
 
 async function request(url: string, path: string, data?: unknown, keepalive = false): Promise<UdpStatus> {
   const response = await fetch(`${normalizeBridgeUrl(url)}${path}`, data === undefined
@@ -15,8 +16,16 @@ async function request(url: string, path: string, data?: unknown, keepalive = fa
 }
 
 export function useNetworkUdp(callbacks: Callbacks) {
-  const [config, setConfig] = useState<UdpConfig>({ ...DEFAULT_UDP_CONFIG });
-  const [bridgeUrl, setBridgeUrl] = useState(UDP_BRIDGE_URL);
+  const [profile, setProfile] = useState<NetworkProfile>("r5");
+  const [preferences, setPreferences] = useState<Record<NetworkProfile, Preferences>>(() => ({
+    r5: { config: { ...DEFAULT_UDP_CONFIG }, bridgeUrl: UDP_BRIDGE_URL },
+    "jrc-lan": { config: { ...DEFAULT_LAN_CONFIG }, bridgeUrl: UDP_BRIDGE_URL },
+  }));
+  const { config, bridgeUrl } = preferences[profile];
+  const setConfig = (value: SetStateAction<UdpConfig>) => setPreferences((current) => ({
+    ...current, [profile]: { ...current[profile], config: typeof value === "function" ? value(current[profile].config) : value },
+  }));
+  const setBridgeUrl = (value: string) => setPreferences((current) => ({ ...current, [profile]: { ...current[profile], bridgeUrl: value } }));
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState<UdpStatus | null>(null);
   const [phase, setPhase] = useState<"idle" | "starting" | "listening" | "reconnecting" | "error">("idle");
@@ -40,8 +49,10 @@ export function useNetworkUdp(callbacks: Callbacks) {
   useEffect(() => {
     const generation = generationRef;
     try {
-      const saved = parseUdpPreferences(localStorage.getItem(UDP_SETTINGS_KEY));
-      setConfig(saved.config); setBridgeUrl(saved.bridgeUrl);
+      setPreferences({
+        r5: parseUdpPreferences(localStorage.getItem(UDP_SETTINGS_KEY)),
+        "jrc-lan": parseUdpPreferences(localStorage.getItem(LAN_SETTINGS_KEY), DEFAULT_LAN_CONFIG),
+      });
     } catch { /* defaults remain usable without browser storage */ }
     setReady(true);
     return () => {
@@ -54,9 +65,21 @@ export function useNetworkUdp(callbacks: Callbacks) {
 
   useEffect(() => {
     if (!ready) return;
-    try { localStorage.setItem(UDP_SETTINGS_KEY, JSON.stringify({ config, bridgeUrl })); }
+    try {
+      localStorage.setItem(UDP_SETTINGS_KEY, JSON.stringify(preferences.r5));
+      localStorage.setItem(LAN_SETTINGS_KEY, JSON.stringify(preferences["jrc-lan"]));
+    }
     catch { /* applying the connection still works */ }
-  }, [config, bridgeUrl, ready]);
+  }, [preferences, ready]);
+
+  function selectProfile(next: NetworkProfile): boolean {
+    if (next === profile) return true;
+    if (phase === "starting" || phase === "listening" || phase === "reconnecting") {
+      setError("افصل اتصال الشبكة الحالي قبل تغيير نوع الجهاز."); return false;
+    }
+    setProfile(next); setStatus(null); setError(null); setPhase("idle");
+    return true;
+  }
 
   async function probe(wake = false): Promise<UdpStatus> {
     const url = normalizeBridgeUrl(bridgeUrl);
@@ -70,7 +93,9 @@ export function useNetworkUdp(callbacks: Callbacks) {
         const value = await request(url, `/health?clientId=${encodeURIComponent(clientId())}`);
         setStatus(value); setError(null); return value;
       }
-      throw new Error("خدمة UDP المحلية غير متاحة. شغّل scripts/start-network-udp.ps1 على هذا الكمبيوتر، واسمح بالوصول إلى الشبكة المحلية إذا طلب المتصفح ذلك.");
+      throw new Error(profile === "jrc-lan"
+        ? "خدمة LAN المحلية غير متاحة. شغّل START-LAN.cmd من حزمة Windows 7 على اللابتوب المتصل بكابل Ethernet، ثم اضغط تحديث بطاقات الشبكة."
+        : "خدمة UDP المحلية غير متاحة. شغّل scripts/start-network-udp.ps1 على هذا الكمبيوتر، واسمح بالوصول إلى الشبكة المحلية إذا طلب المتصفح ذلك.");
     }
   }
 
@@ -109,6 +134,7 @@ export function useNetworkUdp(callbacks: Callbacks) {
         const next = JSON.parse((event as MessageEvent).data) as UdpStatus;
         setStatus(next);
         if (!next.active || !next.owned) {
+          connectionRef.current = null;
           source.close(); setPhase(next.error ? "error" : "idle"); setError(next.error);
           if (nextConfig.sourceIp) callbacksRef.current.onStop();
         }
@@ -128,6 +154,7 @@ export function useNetworkUdp(callbacks: Callbacks) {
     } catch (err) {
       if (opened) void request(opened.url, "/stop", opened).catch(() => {});
       if (generation !== generationRef.current) return;
+      connectionRef.current = null;
       setPhase("error"); setError(err instanceof Error ? err.message : "تعذر فتح UDP.");
     }
   }
@@ -149,7 +176,7 @@ export function useNetworkUdp(callbacks: Callbacks) {
   const running = (phase === "listening" || phase === "reconnecting") && Boolean(status?.active && status.owned);
   const navigationActive = (running || phase === "starting") && Boolean((connectionRef.current?.config ?? config).sourceIp);
   const live = running && phase === "listening" && Boolean(status?.stats.lastFixAt && Date.now() - status.stats.lastFixAt < 5000);
-  return { config, setConfig, bridgeUrl, setBridgeUrl, status, phase, error, running, navigationActive, live, connect, disconnect, refresh };
+  return { profile, selectProfile, config, setConfig, bridgeUrl, setBridgeUrl, status, phase, error, running, navigationActive, live, connect, disconnect, refresh };
 }
 
 export type NetworkUdpController = ReturnType<typeof useNetworkUdp>;

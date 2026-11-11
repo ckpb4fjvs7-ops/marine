@@ -22,6 +22,7 @@ const tests = [
   "tests/ship-symbols.test.ts",
   "tests/speed-vector.test.ts",
   "tests/network-udp-config.test.ts",
+  "tests/network-lan.test.ts",
 ];
 const result = spawnSync(process.execPath, ["--experimental-strip-types", "--test", ...tests], {
   cwd: root,

@@ -177,6 +177,9 @@ select option {
   max-width: 100%;
 }
 
+.lan-primary-action { color: #fff; }
+html[data-theme="dark"] .lan-primary-action { color: var(--color-bg); }
+
 .settings-panel {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

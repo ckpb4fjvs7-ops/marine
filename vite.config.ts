@@ -157,6 +157,8 @@ export default defineConfig(({ command, isPreview, mode }) => ({
     strictPort: true,
   },
   resolve: { tsconfigPaths: true },
+  // Chrome/Edge 109 are the last official Chromium browsers available on Windows 7.
+  build: { target: "chrome109", cssTarget: "chrome109" },
   plugins: [
     pgliteBootstrapPlugin(),
     // Before tanstackStart so /auth/popup never falls through to the SPA.

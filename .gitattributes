@@ -1,3 +1,8 @@
 # Preserve the original survey files byte-for-byte on every platform.
 public/surveys/*.kml -text
 public/surveys/*.kmz -text
+
+# Preserve downloadable executables and their source hash inside the LAN package.
+public/downloads/*.zip -text
+scripts/lan-windows/*.cs text eol=lf
+scripts/lan-windows/*.cmd text eol=crlf

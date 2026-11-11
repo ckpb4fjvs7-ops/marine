@@ -29,6 +29,14 @@ test("GGA/GLL validity and absent course remain distinct from zero", () => {
   assert.equal(parseNmeaLine(sentence("GPRMC,120000,V,3000,N,04700,E,,"))!.sogKn, null);
   assert.equal(parseNmeaLine(sentence("GPRMC,120000,A,3060,N,04700,E,0,0")), null);
 });
+
+test("LAN NMEA mode N and out-of-range coordinates cannot supply valid navigation", () => {
+  assert.equal(parseNmeaLine(sentence("GPRMC,120000,A,3000,N,04800,E,12,90,111126,,,N"))!.valid, false);
+  assert.equal(parseNmeaLine(sentence("GPGLL,3000,N,04800,E,120000,A,N"))!.valid, false);
+  assert.equal(parseNmeaLine(sentence("GPVTG,90,T,,M,12,N,22.224,K,N"))!.valid, false);
+  assert.equal(parseNmeaLine(sentence("GPRMC,120000,A,9100,N,04800,E,12,90")), null);
+  assert.equal(parseNmeaLine(sentence("GPRMC,120000,A,3000,N,18100,E,12,90")), null);
+});
 test("VTG, HDT, THS and magnetic heading retain original conventions", () => {
   assert.equal(parseNmeaLine(sentence("GPVTG,360,T,,M,5.5,N,10.2,K"))!.cogDeg, 0);
   assert.equal(parseNmeaLine(sentence("HEHDT,270,T"))!.headingDeg, 270);

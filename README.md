@@ -81,6 +81,12 @@ TELEGRAM_CHAT_ID=your_chat_id
 
 إعداد مصادقة Grok التجريبي الموروث، إذا لزم تفعيله مستقبلًا، يقرأ `GROK_PREVIEW_CLIENT_SECRET` من البيئة الخادمية. لا توجد قيمته داخل الشيفرة؛ المصادقة تبقى متوقفة افتراضيًا.
 
+## ربط JRC عبر LAN وWindows 7
+
+الخيار **Sensors & connections → LAN** يستقبل بيانات NMEA عبر Ethernet بإعدادات مستقلة عن R5. يعرض عنوان الكمبيوتر المطلوب في **TO IP** ومنفذ الاستقبال، ويدعم UDP Unicast/Broadcast وMulticast مع اختيار بطاقة الشبكة واكتشاف المصدر وتشخيص الحزم وحفظ تقرير محلي. المنفذ `10110` اقتراح للتطبيق يجب ضبطه في الجهاز؛ لا يُفترض عنوان أو منفذ Multicast لهذا الموديل غير المؤكد.
+
+زر التنزيل داخل LAN يوفّر [حزمة Windows 7](public/downloads/MARINE360-LAN-Windows7.zip) بخدمة محلية مبنية من كود المشروع على ‎.NET 3.5‎ و‎.NET 4‎، وملفات تشغيل وفحص وقاعدة جدار حماية محددة النطاق. لا تحتاج Node على اللابتوب. دليل التشغيل ومطابقة الإعدادات في [JRC_LAN_AR.md](docs/JRC_LAN_AR.md). يستهدف بناء الواجهة Chrome 109؛ التحقق من المتصفح والجهاز على اللابتوب الفعلي ما زال مطلوبًا. يُعاد إنشاء الحزمة على ويندوز بالأمر `npm run network:lan:package`.
+
 ## النشر على Render
 
 اختر **Web Service** وخطة **Free**، والمستودع `ckpb4fjvs7-ops/marine` والفرع `main`. اترك Root Directory فارغًا، واضبط Build Command على `npm ci && npm run build:render` وStart Command على `npm start`. يوجد `render.yaml` بالإعدادات نفسها للاستخدام مع Blueprints. المشروع يحدد Node.js 24 عبر `.nvmrc` و`engines`.

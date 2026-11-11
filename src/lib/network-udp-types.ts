@@ -1,5 +1,7 @@
 export const UDP_BRIDGE_URL = "http://127.0.0.1:8092";
 export const UDP_SETTINGS_KEY = "marine360-network-udp-v1";
+export const LAN_SETTINGS_KEY = "marine360-jrc-lan-v1";
+export type NetworkProfile = "r5" | "jrc-lan";
 export type UdpConfig = {
   sourceIp: string;
   port: number;
@@ -11,6 +13,10 @@ export type UdpConfig = {
 export const DEFAULT_UDP_CONFIG: UdpConfig = {
   sourceIp: "", port: 60004, mode: "multicast", group: "239.192.0.4", interfaceIp: "0.0.0.0", requireChecksum: true,
 };
+/** Application-selected receive port. Configure the same PORT No. in JRC DATA OUT. */
+export const DEFAULT_LAN_CONFIG: UdpConfig = {
+  sourceIp: "", port: 10110, mode: "unicast", group: "", interfaceIp: "0.0.0.0", requireChecksum: true,
+};
 export type UdpInterface = { name: string; address: string; netmask: string; internal: boolean };
 export type UdpStatus = {
   bridge: "marine360-udp-v1";
@@ -20,10 +26,11 @@ export type UdpStatus = {
   config: UdpConfig | null;
   interfaces: UdpInterface[];
   error: string | null;
+  runtime?: string;
   stats: {
     packets: number; bytes: number; filtered: number; sentences: number; invalidChecksums: number;
     fixes: number; unsupported: number; lastPacketAt: number | null; lastFixAt: number | null;
-    lastNmeaAt: number | null; lastLine: string; format: string;
+    lastNmeaAt: number | null; lastLine: string; format: string; lastPacketPreview?: string;
     senders: Array<{ ip: string; port: number; packets: number; lastAt: number }>;
   };
 };
@@ -51,12 +58,12 @@ export function normalizeBridgeUrl(value: string): string {
   return url.origin;
 }
 
-export function parseUdpPreferences(raw: string | null): { config: UdpConfig; bridgeUrl: string } {
+export function parseUdpPreferences(raw: string | null, defaults: UdpConfig = DEFAULT_UDP_CONFIG): { config: UdpConfig; bridgeUrl: string } {
   try {
     const saved = JSON.parse(raw ?? "null");
     if (!saved || typeof saved !== "object") throw new Error();
-    const config = { ...DEFAULT_UDP_CONFIG, ...saved.config } as UdpConfig;
+    const config = { ...defaults, ...saved.config } as UdpConfig;
     if (validateUdpConfig(config)) throw new Error();
     return { config, bridgeUrl: normalizeBridgeUrl(saved.bridgeUrl ?? UDP_BRIDGE_URL) };
-  } catch { return { config: { ...DEFAULT_UDP_CONFIG }, bridgeUrl: UDP_BRIDGE_URL }; }
+  } catch { return { config: { ...defaults }, bridgeUrl: UDP_BRIDGE_URL }; }
 }

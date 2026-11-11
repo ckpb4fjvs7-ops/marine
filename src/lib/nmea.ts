@@ -29,6 +29,7 @@ function dmToDeg(raw: string, hemi: string): number | null {
   const minutes = value - deg * 100;
   if (minutes < 0 || minutes >= 60) return null;
   const signed = deg + minutes / 60;
+  if (signed > (hemi === "N" || hemi === "S" ? 90 : 180) || signed < 0) return null;
   return hemi === "S" || hemi === "W" ? -signed : signed;
 }
 
@@ -79,7 +80,7 @@ export function parseNmeaLine(line: string): NmeaFix | null {
       sogKn: speedField(field[7]),
       cogDeg: courseField(field[8]),
       headingDeg: null,
-      valid: field[2] === "A",
+      valid: field[2] === "A" && field[12] !== "N",
       motionUpdated: true,
     };
   }
@@ -103,7 +104,7 @@ export function parseNmeaLine(line: string): NmeaFix | null {
       sogKn: null,
       cogDeg: null,
       headingDeg: null,
-      valid: status == null || status === "" || status === "A",
+      valid: (status == null || status === "" || status === "A") && field[7] !== "N",
     };
   }
 
@@ -111,7 +112,7 @@ export function parseNmeaLine(line: string): NmeaFix | null {
     const cogDeg = courseField(field[1]);
     const sogKn = speedField(field[5]);
     if (cogDeg == null && sogKn == null) return null;
-    return { lat: null, lng: null, sogKn, cogDeg, headingDeg: null, valid: true, motionUpdated: true };
+    return { lat: null, lng: null, sogKn, cogDeg, headingDeg: null, valid: field[9] !== "N", motionUpdated: true };
   }
 
   if (kind === "HDT" || kind === "THS") {

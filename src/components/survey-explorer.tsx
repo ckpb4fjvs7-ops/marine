@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type L from "leaflet";
 import type * as THREE from "three";
-import { LocateFixed, Map as MapIcon, Box, Crosshair, Cable, Bluetooth, Flag, Moon, Sun, Move, Cloud, Wind, Waves, RefreshCw, X, Compass, Radio, Ship, LayoutGrid, Clock } from "lucide-react";
+import { LocateFixed, Map as MapIcon, Box, Crosshair, Cable, Bluetooth, Flag, Moon, Sun, Move, Cloud, Wind, Waves, RefreshCw, X, Compass, Radio, Ship, LayoutGrid, Clock, EthernetPort } from "lucide-react";
 import { parseDepthLine, parseNmeaLine, type NmeaFix } from "@/lib/nmea";
 import { describeUmmTide, type TideTurn } from "@/lib/tide";
 import { compassDirection, describeWeatherCode, getCurrentWeather, type WeatherSnapshot } from "@/lib/weather";
@@ -16,6 +16,7 @@ import { MarineClock } from "@/components/marine-clock";
 import { DisplaySettingsPanel } from "@/components/display-settings-panel";
 import { NetworkUdpPanel } from "@/components/network-udp-panel";
 import { useNetworkUdp } from "@/lib/use-network-udp";
+import type { NetworkProfile } from "@/lib/network-udp-types";
 import { DEFAULT_DISPLAY_SETTINGS, DISPLAY_SETTINGS_KEY, normalizeDisplaySettings, parseDisplaySettings, type DisplaySettings } from "@/lib/display-settings";
 import { shipDimensions, shipMapSize, shipModelScale } from "@/lib/ship-size";
 import { DEFAULT_SHIP_SYMBOL, shipSymbolSvg } from "@/lib/ship-symbols";
@@ -550,7 +551,7 @@ export function SurveyExplorer() {
       if (depth && !sounderPortRef.current) {
         networkDepthRef.current = true;
         setSounderM(depth.meters); setSounderRef(depth.ref);
-        setSounderNote("Depth via Network UDP");
+        setSounderNote(network.profile === "jrc-lan" ? "Depth via LAN" : "Depth via Network UDP");
       }
     },
     onStop: () => {
@@ -561,6 +562,11 @@ export function SurveyExplorer() {
       networkDepthRef.current = false;
     },
   });
+  const networkName = network.profile === "jrc-lan" ? "LAN" : "Network UDP";
+  const networkLocked = network.running || network.phase === "starting";
+  function toggleNetworkPanel(profile: NetworkProfile) {
+    if (network.selectProfile(profile)) setNetworkPanelOpen((open) => network.profile === profile ? !open : true);
+  }
 
   useEffect(() => {
     try { setDisplaySettings(parseDisplaySettings(window.localStorage.getItem(DISPLAY_SETTINGS_KEY))); }
@@ -2204,7 +2210,7 @@ export function SurveyExplorer() {
   }, [wps, hit]);
 
   function askGps() {
-    if (network.navigationActive) { setGpsNote("افصل Network UDP قبل تشغيل مصدر GPS آخر."); return; }
+    if (network.navigationActive) { setGpsNote(`افصل ${networkName} قبل تشغيل مصدر GPS آخر.`); return; }
     if (!navigator.geolocation) {
       setGpsNote("This browser has no position fix.");
       return;
@@ -2306,7 +2312,7 @@ export function SurveyExplorer() {
   }
 
   async function connectBluetooth() {
-    if (network.navigationActive) { setGpsNote("افصل Network UDP قبل تشغيل مصدر GPS آخر."); return; }
+    if (network.navigationActive) { setGpsNote(`افصل ${networkName} قبل تشغيل مصدر GPS آخر.`); return; }
     if (bluetoothDeviceRef.current) {
       await disconnectBluetooth();
       return;
@@ -2634,7 +2640,7 @@ export function SurveyExplorer() {
   }
 
   async function connectJrc() {
-    if (network.navigationActive) { setGpsNote("افصل Network UDP قبل تشغيل مصدر GPS آخر."); return; }
+    if (network.navigationActive) { setGpsNote(`افصل ${networkName} قبل تشغيل مصدر GPS آخر.`); return; }
     if (serialPortRef.current) {
       if (serialSource === "JRC") await disconnectJrc();
       else setGpsNote("Disconnect the Bluetooth COM receiver before connecting JRC.");
@@ -2678,7 +2684,7 @@ export function SurveyExplorer() {
   }
 
   async function connectBluetoothSpp() {
-    if (network.navigationActive) { setGpsNote("افصل Network UDP قبل تشغيل مصدر GPS آخر."); return; }
+    if (network.navigationActive) { setGpsNote(`افصل ${networkName} قبل تشغيل مصدر GPS آخر.`); return; }
     if (serialPortRef.current) {
       if (serialSource === "Bluetooth SPP") await disconnectJrc();
       else setGpsNote("Disconnect JRC before connecting a Bluetooth COM receiver.");
@@ -3303,8 +3309,11 @@ export function SurveyExplorer() {
                 <LocateFixed className="size-3.5" />
                 {tracking ? "Stop tracking" : "Own ship GPS"}
               </button>
-              <button type="button" onClick={() => setNetworkPanelOpen((open) => !open)} aria-expanded={networkPanelOpen} className={`flex h-8 items-center gap-2 rounded-lg px-3 text-xs font-medium ${network.running ? "bg-sand text-bg" : networkPanelOpen ? "bg-accent text-bg" : "bg-surface-2"}`}>
+              <button type="button" onClick={() => toggleNetworkPanel("r5")} disabled={networkLocked && network.profile !== "r5"} aria-expanded={networkPanelOpen && network.profile === "r5"} aria-controls="network-sensor-panel" className={`flex h-8 items-center gap-2 rounded-lg px-3 text-xs font-medium disabled:opacity-50 ${network.profile === "r5" && network.running ? "bg-sand text-bg" : networkPanelOpen && network.profile === "r5" ? "bg-accent text-bg" : "bg-surface-2"}`}>
                 <Radio className="size-3.5" aria-hidden="true" /> Network UDP
+              </button>
+              <button type="button" onClick={() => toggleNetworkPanel("jrc-lan")} disabled={networkLocked && network.profile !== "jrc-lan"} aria-expanded={networkPanelOpen && network.profile === "jrc-lan"} aria-controls="network-sensor-panel" title="ربط جهاز JRC عبر كابل Ethernet وخدمة LAN المحلية" className={`flex h-8 items-center gap-2 rounded-lg px-3 text-xs font-medium disabled:opacity-50 ${network.profile === "jrc-lan" && network.running ? "bg-sand text-bg" : networkPanelOpen && network.profile === "jrc-lan" ? "bg-accent lan-primary-action" : "bg-surface-2"}`}>
+                <EthernetPort className="size-3.5" aria-hidden="true" /> LAN
               </button>
               {networkPanelOpen ? <NetworkUdpPanel network={network} /> : null}
             </>
@@ -3896,7 +3905,7 @@ export function SurveyExplorer() {
             <section className="rounded-xl border border-line bg-surface p-2">
               <div className="mb-1 flex items-center justify-between gap-2">
                 <p className="text-xs font-medium">Own ship (GPS)</p>
-                <span className={`text-[10px] ${serialOn || bluetoothOn || tracking || network.navigationActive ? "text-accent" : "text-muted"}`}>{network.navigationActive ? network.live ? "UDP live" : "UDP waiting" : serialOn || bluetoothOn || tracking ? "Connected" : "Manual"}</span>
+                <span className={`text-[10px] ${serialOn || bluetoothOn || tracking || network.navigationActive ? "text-accent" : "text-muted"}`}>{network.navigationActive ? `${network.profile === "jrc-lan" ? "LAN" : "UDP"} ${network.live ? "live" : "waiting"}` : serialOn || bluetoothOn || tracking ? "Connected" : "Manual"}</span>
               </div>
               <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs" dir="ltr">
                 <dt className="text-muted">Position</dt>

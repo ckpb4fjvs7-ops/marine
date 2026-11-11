@@ -15,7 +15,7 @@ export function localInterfaces() {
 }
 
 function emptyStats() {
-  return { packets: 0, bytes: 0, filtered: 0, sentences: 0, invalidChecksums: 0, fixes: 0, unsupported: 0, lastPacketAt: null, lastFixAt: null, lastNmeaAt: null, lastLine: "", format: "", senders: [] };
+  return { packets: 0, bytes: 0, filtered: 0, sentences: 0, invalidChecksums: 0, fixes: 0, unsupported: 0, lastPacketAt: null, lastFixAt: null, lastNmeaAt: null, lastLine: "", format: "", lastPacketPreview: "", senders: [] };
 }
 
 export class UdpReceiver extends EventEmitter {
@@ -31,7 +31,7 @@ export class UdpReceiver extends EventEmitter {
   busy = false;
 
   snapshot(clientId) {
-    return { bridge: "marine360-udp-v1", active: this.socket != null, owned: this.owner === clientId, sessionId: this.sessionId, config: this.config, error: this.error, interfaces: localInterfaces(), stats: this.stats };
+    return { bridge: "marine360-udp-v1", runtime: "Node.js", active: this.socket != null, owned: this.owner === clientId, sessionId: this.sessionId, config: this.config, error: this.error, interfaces: localInterfaces(), stats: this.stats };
   }
 
   async start(input, clientId) {
@@ -108,6 +108,7 @@ export class UdpReceiver extends EventEmitter {
     sender.packets++;
     sender.lastAt = now;
     if (this.config.sourceIp && this.config.sourceIp !== remote.address) { stats.filtered++; return; }
+    stats.lastPacketPreview = Buffer.from(bytes).subarray(0, 128).toString("hex");
     const decoded = this.decoder.decode(bytes, `${remote.address}:${remote.port}`, this.config.requireChecksum);
     stats.invalidChecksums += decoded.invalidChecksums;
     stats.unsupported += decoded.unsupported;

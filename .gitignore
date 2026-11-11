@@ -10,4 +10,5 @@ dist/
 .pglite/
 coverage/
 test-results/
+.impeccable/review/
 *.log
