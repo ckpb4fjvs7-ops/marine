@@ -23,7 +23,17 @@ import { DEFAULT_SHIP_SYMBOL, shipSymbolSvg } from "@/lib/ship-symbols";
 import { calculateSpeedVector, SPEED_VECTOR_MINUTES, type SpeedVectorResult, type VectorTelemetry } from "@/lib/speed-vector";
 import { renderSpeedVector, type SpeedVectorLayer } from "@/lib/speed-vector-layer";
 import { CHANNEL_MARKS, type ChannelMark } from "@/lib/channel-marks";
-import { ABDULLAH_SURVEY_NAME, ABDULLAH_KML_URL, ABDULLAH_KMZ_URL, parseSurveyKml, createKmlDepthLayer, setKmlDepthOpacity } from "@/lib/kml-survey";
+import {
+  ABDULLAH_SURVEY_NAME,
+  ABDULLAH_KML_URL,
+  ABDULLAH_KMZ_URL,
+  ABDULLAH_SECTION_2_NAME,
+  ABDULLAH_SECTION_2_KML_URL,
+  ABDULLAH_SECTION_2_KMZ_URL,
+  parseSurveyKml,
+  createKmlDepthLayer,
+  setKmlDepthOpacity,
+} from "@/lib/kml-survey";
 import {
   LEGEND,
   completeChannel,
@@ -113,7 +123,7 @@ function standaloneHref(): string {
 type Hit = { lat: number; lng: number; depth: number | null };
 type WpRow = { id: number; lat: string; lng: string; ns: "N" | "S"; ew: "E" | "W" };
 type ViewMode = "map" | "model" | "both";
-type DepthMapKey = "gas" | "river" | "abdullah";
+type DepthMapKey = "gas" | "river" | "abdullah" | "abdullah-section-2";
 type PlanPoint = { lat: number; lng: number };
 type WeatherLocationMode = "port" | "ship";
 const UMM_QASR_PORT = { lat: 30 + 2 / 60, lng: 47 + 57 / 60 };
@@ -376,7 +386,7 @@ export function SurveyExplorer() {
   const surveyRef = useRef<Survey | null>(null);
   const surveysRef = useRef<Survey[]>([]);
   const depthLayersRef = useRef<L.ImageOverlay[]>([]);
-  const kmlDepthLayerRef = useRef<L.GeoJSON | null>(null);
+  const kmlDepthLayersRef = useRef<L.GeoJSON[]>([]);
   const showDepthMapRef = useRef<(key: DepthMapKey) => void>(() => {});
   const depthMapRef = useRef<DepthMapKey>("gas");
   const pinRef = useRef<THREE.Group | null>(null);
@@ -1197,7 +1207,7 @@ export function SurveyExplorer() {
   useEffect(() => {
     const opacity = (base === "chart" ? 0.92 : 0.96) * displaySettings.depthOpacity;
     for (const layer of depthLayersRef.current) layer.setOpacity(opacity);
-    if (kmlDepthLayerRef.current) setKmlDepthOpacity(kmlDepthLayerRef.current, displaySettings.depthOpacity);
+    for (const layer of kmlDepthLayersRef.current) setKmlDepthOpacity(layer, displaySettings.depthOpacity);
   }, [base, displaySettings.depthOpacity]);
 
   useEffect(() => {
@@ -1245,10 +1255,9 @@ export function SurveyExplorer() {
       if (depthsOn) chrome.addTo(map);
       else if (map.hasLayer(chrome)) map.removeLayer(chrome);
     }
-    const kml = kmlDepthLayerRef.current;
-    if (kml) {
-      if (depthsOn) kml.addTo(map);
-      else if (map.hasLayer(kml)) map.removeLayer(kml);
+    for (const layer of kmlDepthLayersRef.current) {
+      if (depthsOn) layer.addTo(map);
+      else if (map.hasLayer(layer)) map.removeLayer(layer);
     }
   }, [depthsOn]);
 
@@ -1555,11 +1564,17 @@ export function SurveyExplorer() {
           return r.text();
         })
         .then(parseSurveyKml),
+      fetch(ABDULLAH_SECTION_2_KML_URL)
+        .then((r) => {
+          if (!r.ok) throw new Error(`تعذر تحميل ${ABDULLAH_SECTION_2_NAME}`);
+          return r.text();
+        })
+        .then((source) => parseSurveyKml(source, ABDULLAH_SECTION_2_NAME)),
     ])
-      .then(([data, river, abdullah]) => {
+      .then(([data, river, abdullah, abdullahSection2]) => {
         if (disposed) return;
         const riverBedSurvey = river ? completeChannel(river) : null;
-        const loaded = [data, riverBedSurvey, abdullah.survey].filter((item): item is Survey => item != null);
+        const loaded = [data, riverBedSurvey, abdullah.survey, abdullahSection2.survey].filter((item): item is Survey => item != null);
         surveysRef.current = loaded;
         surveyRef.current = data;
         setSurvey(data);
@@ -1602,17 +1617,22 @@ export function SurveyExplorer() {
         };
         paintArea(data, "#087f83", "مقطع الغاز السائل");
         if (riverBedSurvey) paintArea(riverBedSurvey, "#d08a2f", "مدخل النهر");
-        const kmlLayer = createKmlDepthLayer(L, abdullah, map);
-        setKmlDepthOpacity(kmlLayer, displaySettingsRef.current.depthOpacity);
-        kmlDepthLayerRef.current = kmlLayer;
-        union.extend(kmlLayer.getBounds());
+        const kmlLayers = [
+          createKmlDepthLayer(L, abdullah, map),
+          createKmlDepthLayer(L, abdullahSection2, map),
+        ];
+        for (const layer of kmlLayers) {
+          setKmlDepthOpacity(layer, displaySettingsRef.current.depthOpacity);
+          union.extend(layer.getBounds());
+        }
+        kmlDepthLayersRef.current = kmlLayers;
         depthLayersRef.current = depthLayers;
         depthLayerRef.current = depthLayers[0] ?? null;
         depthChromeRef.current = depthChrome;
         if (depthsOnRef.current) {
           for (const layer of depthLayers) layer.addTo(map);
           depthChrome.addTo(map);
-          kmlLayer.addTo(map);
+          for (const layer of kmlLayers) layer.addTo(map);
         }
         map.fitBounds(union, { padding: [24, 24] });
 
@@ -1674,6 +1694,9 @@ export function SurveyExplorer() {
         const abdullahBed = buildSoundings(THREE, abdullah.survey, scene);
         abdullahBed.visible = false;
         areas.push({ key: "abdullah", survey: abdullah.survey, bed: abdullahBed });
+        const abdullahSection2Bed = buildSoundings(THREE, abdullahSection2.survey, scene);
+        abdullahSection2Bed.visible = false;
+        areas.push({ key: "abdullah-section-2", survey: abdullahSection2.survey, bed: abdullahSection2Bed });
 
         pickPlane = new THREE.Mesh(
           new THREE.PlaneGeometry(1, 1),
@@ -1793,7 +1816,16 @@ export function SurveyExplorer() {
             const area = areas.find(
               (area) => lat >= area.south && lat <= area.north && lng >= area.west && lng <= area.east,
             );
-            if (area) pickDepthMap(area.soundings ? "abdullah" : area === data ? "gas" : "river");
+            if (area) {
+              const key = area === data
+                ? "gas"
+                : area === riverBedSurvey
+                  ? "river"
+                  : area.name === ABDULLAH_SECTION_2_NAME
+                    ? "abdullah-section-2"
+                    : "abdullah";
+              pickDepthMap(key);
+            }
             frameShipRef.current(lat, lng);
           };
           requestAnimationFrame(settle);
@@ -1803,11 +1835,14 @@ export function SurveyExplorer() {
         resize();
         observer.observe(view);
         observer.observe(mapHost);
-        if (new URL(window.location.href).searchParams.get("survey") === "abdullah") {
-          depthMapRef.current = "abdullah";
-          setDepthMap("abdullah");
-          showModel("abdullah");
+        const requestedSurvey = new URL(window.location.href).searchParams.get("survey");
+        if (requestedSurvey === "abdullah" || requestedSurvey === "abdullah-section-2") {
+          const key = requestedSurvey;
+          depthMapRef.current = key;
+          setDepthMap(key);
+          showModel(key);
           setDepthsOn(true);
+          const kmlLayer = kmlLayers[key === "abdullah-section-2" ? 1 : 0];
           map.fitBounds(kmlLayer.getBounds(), { padding: [28, 28], animate: false });
         }
         loop();
@@ -1887,7 +1922,7 @@ export function SurveyExplorer() {
       baseLayerRef.current = null;
       depthLayerRef.current = null;
       depthLayersRef.current = [];
-      kmlDepthLayerRef.current = null;
+      kmlDepthLayersRef.current = [];
       depthChromeRef.current = null;
       seamarkRef.current = null;
       daymarkLayerRef.current = null;
@@ -2927,12 +2962,20 @@ export function SurveyExplorer() {
     showDepthMapRef.current(key);
   }
 
-  function focusAbdullahSurvey() {
+  function focusKmlSurvey(key: "abdullah" | "abdullah-section-2", index: number) {
     pauseFollowRef.current();
-    pickDepthMap("abdullah");
+    pickDepthMap(key);
     setDepthsOn(true);
-    const bounds = kmlDepthLayerRef.current?.getBounds();
+    const bounds = kmlDepthLayersRef.current[index]?.getBounds();
     if (bounds?.isValid()) mapRef.current?.fitBounds(bounds, { padding: [28, 28], animate: false });
+  }
+
+  function focusAbdullahSurvey() {
+    focusKmlSurvey("abdullah", 0);
+  }
+
+  function focusAbdullahSection2Survey() {
+    focusKmlSurvey("abdullah-section-2", 1);
   }
 
   function jumpToDraft() {
@@ -3721,6 +3764,15 @@ export function SurveyExplorer() {
             >
               خور عبد الله <bdi dir="ltr">11-13</bdi>
             </button>
+            <button
+              type="button"
+              onClick={focusAbdullahSection2Survey}
+              className={`h-8 rounded-lg border border-line px-3 text-xs font-medium shadow ${depthMap === "abdullah-section-2" ? "bg-accent text-bg" : "bg-surface/95 text-fg"}`}
+              title="عرض القسم الثاني من ملف الأعماق في موقعه المسجّل"
+              dir="rtl"
+            >
+              خور عبد الله <bdi dir="ltr">11-13</bdi> — القسم الثاني
+            </button>
           </div>
           {voyage && voyage.legs.length > 0 ? (
             <div className="absolute top-3 right-3 z-[500] max-h-[52%] w-[min(22rem,calc(100%-1.5rem))] overflow-auto rounded-xl border border-line bg-surface/95 p-2 text-xs shadow-lg">
@@ -3887,6 +3939,15 @@ export function SurveyExplorer() {
             >
               خور عبد الله <bdi dir="ltr">11-13</bdi>
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={depthMap === "abdullah-section-2"}
+              onClick={focusAbdullahSection2Survey}
+              className={`h-7 rounded-md px-2.5 text-xs font-medium ${depthMap === "abdullah-section-2" ? "bg-accent text-bg" : "text-fg"}`}
+            >
+              خور عبد الله <bdi dir="ltr">11-13</bdi> — القسم الثاني
+            </button>
           </div>
           <div className="pointer-events-none absolute bottom-3 left-3 right-3 flex flex-col gap-1">
             <p className="w-fit rounded-lg bg-surface/90 px-3 py-1 text-xs text-muted">
@@ -3934,8 +3995,17 @@ export function SurveyExplorer() {
             </section>
             <section className="rounded-xl border border-line bg-surface p-2 text-xs">
               <p className="mb-1 font-medium">Depth key</p>
-              <p className="mb-1 text-[11px] text-muted">{depthMap === "abdullah" ? `${ABDULLAH_SURVEY_NAME} — القياسات الأصلية` : depthMap === "river" ? "مدخل النهر — أعماق متصلة ومعالم نهارية" : "مقطع الغاز السائل"}</p>
+              <p className="mb-1 text-[11px] text-muted">
+                {depthMap === "abdullah"
+                  ? `${ABDULLAH_SURVEY_NAME} — القياسات الأصلية`
+                  : depthMap === "abdullah-section-2"
+                    ? `${ABDULLAH_SECTION_2_NAME} — القياسات الأصلية`
+                    : depthMap === "river"
+                      ? "مدخل النهر — أعماق متصلة ومعالم نهارية"
+                      : "مقطع الغاز السائل"}
+              </p>
               {depthMap === "abdullah" ? <a href={ABDULLAH_KMZ_URL} download className="mb-2 inline-block underline">تنزيل ملف KMZ الأصلي</a> : null}
+              {depthMap === "abdullah-section-2" ? <a href={ABDULLAH_SECTION_2_KMZ_URL} download className="mb-2 inline-block underline">تنزيل ملف KMZ الأصلي</a> : null}
               <div
                 className="h-3 rounded-full"
                 style={{ background: LEGEND_GRADIENT }}

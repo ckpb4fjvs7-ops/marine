@@ -5,6 +5,9 @@ import type { Survey, SurveySounding } from "./survey";
 export const ABDULLAH_SURVEY_NAME = "خور عبد الله 11-13";
 export const ABDULLAH_KML_URL = "/surveys/khawr-abdullah-11-13.kml";
 export const ABDULLAH_KMZ_URL = "/surveys/khawr-abdullah-11-13.kmz";
+export const ABDULLAH_SECTION_2_NAME = "خور عبد الله 11-13 القسم الثاني";
+export const ABDULLAH_SECTION_2_KML_URL = "/surveys/خور عبد الله 11-13 القسم الثاني.kml";
+export const ABDULLAH_SECTION_2_KMZ_URL = "/surveys/خور عبد الله 11-13 القسم الثاني.kmz";
 
 type KmlStyle = {
   lineColor?: string;
@@ -96,7 +99,7 @@ function geometry(element: Element): Geometry | null {
 }
 
 /** Read all source geometries; only XYZ soundings supply depth measurements. */
-export function parseSurveyKml(source: string): KmlSurvey {
+export function parseSurveyKml(source: string, surveyName = ABDULLAH_SURVEY_NAME): KmlSurvey {
   const doc = new DOMParser().parseFromString(source, "application/xml");
   if (doc.getElementsByTagName("parsererror").length) throw new Error("Could not read the depth KML");
   const styles = new Map<string, KmlStyle>();
@@ -147,7 +150,7 @@ export function parseSurveyKml(source: string): KmlSurvey {
   return {
     features: { type: "FeatureCollection", features },
     survey: {
-      name: ABDULLAH_SURVEY_NAME, west, east, south, north, lat0, lon0, mPerLat, mPerLon,
+      name: surveyName, west, east, south, north, lat0, lon0, mPerLat, mPerLon,
       x0: (west - lon0) * mPerLon, y0: (south - lat0) * mPerLat,
       // Two corners describe model extents only. No measured points are snapped to this grid.
       nx: 2, ny: 2, dx: (east - west) * mPerLon, dy: (north - south) * mPerLat,
@@ -174,6 +177,7 @@ export function setKmlDepthOpacity(layer: L.GeoJSON, opacity: number): void {
 /** Display the complete KML with its original polygon holes, colors, lines and labels. */
 export function createKmlDepthLayer(Leaflet: typeof L, data: KmlSurvey, map: L.Map): L.GeoJSON {
   const renderer = Leaflet.canvas({ padding: 0.5 });
+  const surveyName = escapeHtml(data.survey.name).replace("11-13", '<bdi dir="ltr">11-13</bdi>');
   const layer = Leaflet.geoJSON(data.features, {
     style: (feature) => {
       if (feature?.geometry.type === "Point") return { stroke: false, opacity: 0, fillOpacity: 0 };
@@ -196,7 +200,7 @@ export function createKmlDepthLayer(Leaflet: typeof L, data: KmlSurvey, map: L.M
         featureLayer.bindTooltip(escapeHtml(props.name), {
           permanent: true, direction: "center", className: props.sounding ? "kmz-depth-label" : "kmz-contour-label", opacity: 1,
         });
-        featureLayer.bindPopup(`<div dir="rtl"><b>خور عبد الله <bdi dir="ltr">11-13</bdi></b><br>${escapeHtml(props.name)}${props.sounding ? ` — ${Math.abs(altitude)} m` : ""}<br><bdi dir="ltr">${lat}, ${lng}</bdi></div>`);
+        featureLayer.bindPopup(`<div dir="rtl"><b>${surveyName}</b><br>${escapeHtml(props.name)}${props.sounding ? ` — ${Math.abs(altitude)} m` : ""}<br><bdi dir="ltr">${lat}, ${lng}</bdi></div>`);
       } else {
         featureLayer.bindTooltip(escapeHtml(props.name), { sticky: true });
       }
